@@ -20,18 +20,24 @@
 package com.threerings.media.tile;
 
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.lang.ref.SoftReference;
 
 import org.junit.Test;
 
-import com.threerings.media.image.Colorization;
+import com.samskivert.util.Throttle;
 
+import com.threerings.media.image.Colorization;
+import com.threerings.media.image.Mirage;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Tests that the active tile set lets go of the tiles the garbage collector clears.
+ * Tests that the active tile set lets go of the tiles the garbage collector clears, and that
+ * nothing keeps them from being cleared.
  */
 public class TileSetPurgeTest
 {
@@ -64,6 +70,30 @@ public class TileSetPurgeTest
         assertSame(recreated, fresh.get());
     }
 
+    @Test
+    public void cacheReportLeavesTilesUntouched ()
+    {
+        TileSet set = new BlankTileSet();
+        Tile tile = set.getTile(0, NO_COLORS);
+        // the report only runs for a set with an image provider
+        set.setImageProvider(NO_IMAGES);
+        CountingRef ref = new CountingRef(tile);
+        Throttle throttle = TileSet._cacheStatThrottle;
+        synchronized (TileSet._atiles) {
+            TileSet._atiles.put(tile.key, ref);
+        }
+        try {
+            TileSet._cacheStatThrottle = new Throttle(1, REPORT_INTERVAL_MS);
+            set.reportCachePerformance();
+            assertEquals("the report must not mark tiles as used", 0, ref.gets);
+        } finally {
+            TileSet._cacheStatThrottle = throttle;
+            synchronized (TileSet._atiles) {
+                TileSet._atiles.remove(tile.key);
+            }
+        }
+    }
+
     /** Clears a tile's reference and queues it, as the garbage collector does. */
     protected static void collect (SoftReference<Tile> ref)
     {
@@ -93,6 +123,34 @@ public class TileSetPurgeTest
         }
     }
 
+    /** A tile reference that counts the calls that would refresh its age. */
+    protected static class CountingRef extends SoftReference<Tile>
+    {
+        public int gets;
+
+        public CountingRef (Tile tile)
+        {
+            super(tile);
+        }
+
+        @Override public Tile get ()
+        {
+            gets++;
+            return super.get();
+        }
+    }
+
+    /** An image provider with no images. */
+    protected static final ImageProvider NO_IMAGES = new ImageProvider() {
+        public BufferedImage getTileSetImage (String path, Colorization[] zations) {
+            return null;
+        }
+        public Mirage getTileImage (String path, Rectangle bounds, Colorization[] zations) {
+            return null;
+        }
+    };
+
     protected static final Colorization[] NO_COLORS = null;
+    protected static final long REPORT_INTERVAL_MS = 300000L;
     protected static final int TILE_COUNT = 2;
 }

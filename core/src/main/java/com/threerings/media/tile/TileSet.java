@@ -22,7 +22,6 @@ package com.threerings.media.tile;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.SoftReference;
 
-import java.util.Iterator;
 import java.util.Map;
 
 import java.io.Serializable;
@@ -430,23 +429,19 @@ public abstract class TileSet
             return;
         }
 
-        // compute our estimated memory usage
-        long amem = 0;
-        int asize = 0;
+        // count without get(): it marks a soft reference as just used, and a report that touched
+        // every tile each time would keep the whole set from ever being collected
+        int seen, asize = 0;
         synchronized (_atiles) {
-            // first total up the active tiles
-            Iterator<SoftReference<Tile>> iter = _atiles.values().iterator();
-            while (iter.hasNext()) {
-                SoftReference<Tile> sref = iter.next();
-                Tile tile = sref.get();
-                if (tile != null) {
+            seen = _atiles.size();
+            for (SoftReference<Tile> sref : _atiles.values()) {
+                if (!sref.refersTo(null)) {
                     asize++;
-                    amem += tile.getEstimatedMemoryUsage();
                 }
             }
         }
-        log.info("Tile caches", "amem", (amem / 1024) + "k",
-            "tmem", (Tile._totalTileMemory / 1024) + "k", "seen", _atiles.size(), "asize", + asize);
+        log.info("Tile caches", "tmem", (Tile._totalTileMemory / 1024) + "k", "seen", seen,
+            "asize", asize);
     }
 
     /**
