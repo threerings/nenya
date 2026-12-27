@@ -35,6 +35,7 @@ import java.util.StringTokenizer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -893,7 +894,10 @@ public class ResourceManager
         } else if (useFastIO) {
             return FastImageIO.read(file);
         }
-        return ImageIO.read(file);
+        // ImageIO.read(File) isn't buffered: it goes back to the file for every few bytes
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            return loadImage(in);
+        }
     }
 
     /**
